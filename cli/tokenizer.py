@@ -15,6 +15,6 @@ def remove_punctuation(orig: str) -> str:
 
 
 def tokenize(orig: str) -> list[str]:
-    tokens = remove_punctuation(orig.lower()).split(" ")
+    tokens = remove_punctuation(orig.lower()).split()
     tokens = [t for t in tokens if len(t) and t not in STOPWORDS]
     return [stemmer.stem(t, to_lowercase=False) for t in tokens]
