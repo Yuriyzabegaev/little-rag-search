@@ -1,53 +1,23 @@
 import argparse
 import json
-import string
 
-from nltk.stem import PorterStemmer
-
-
-with open("data/stopwords.json", "r") as f:
-    STOPWORDS = set(f.read().split("\n"))
-
-stemmer = PorterStemmer()
+from inverted_index import InvertedIndex, load_index
+from tokenizer import tokenize
 
 
-def remove_punctuation(orig: str) -> str:
-    table = str.maketrans("", "", string.punctuation)
-    return orig.translate(table)
-
-
-def tokenize(orig: str) -> list[str]:
-    tokens = remove_punctuation(orig).split(" ")
-    return [
-        stemmer.stem(t, to_lowercase=True)
-        for t in tokens
-        if len(t) and t not in STOPWORDS
-    ]
-
-
-def check_partial_match(query: set[str], movie_title: list[str]) -> bool:
-    for q_token in query:
-        for m_token in movie_title:
-            if q_token in m_token:
-                return True
-    return False
-
-
-def search_exact_match_title(query: str, limit: int = 5) -> list[str]:
-    with open("data/movies.json", "r") as f:
-        movies = json.load(f)["movies"]
-
-    original_query = query
-    query_tokens = set(tokenize(query))
+def search(
+    movies: list, index: InvertedIndex, query: str, limit: int = 5
+) -> list[tuple[int, str]]:
+    query_tokens = tokenize(query)
 
     matches = []
-    for movie in movies:
-        movie_title: str = movie["title"]
-        movie_title_tokens = tokenize(movie_title)
-        if check_partial_match(query_tokens, movie_title_tokens) > 0:
-            matches.append(movie_title)
+    for token in query_tokens:
+        doc_ids = index.get_documents(token)
+        for doc_id in doc_ids:
+            movie_title: str = movies[doc_id - 1]["title"]
+            matches.append((doc_id, movie_title))
             if len(matches) >= limit:
-                break
+                return matches
     return matches
 
 
@@ -58,14 +28,42 @@ def main() -> None:
     search_parser = subparsers.add_parser("search", help="Search movies using BM25")
     search_parser.add_argument("query", type=str, help="Search query")
 
+    subparsers.add_parser("build", help="Build inverted index")
+
+    tf_parser = subparsers.add_parser("tf", help="Get term frequencies")
+    tf_parser.add_argument("doc_id", type=int, help="Document id")
+    tf_parser.add_argument("term", type=str, help="Term to count")
+
+    idf_parser = subparsers.add_parser(
+        "idf", help="Computes the inverted document frequency score"
+    )
+    idf_parser.add_argument("term", type=str, help="Term to compute idf for")
+
     args = parser.parse_args()
+
+    with open("data/movies.json", "r") as f:
+        movies = json.load(f)["movies"]
 
     match args.command:
         case "search":
             print("Searching for:", args.query)
-            matches = search_exact_match_title(args.query)
-            for i, match in enumerate(matches):
-                print(i + 1, match)
+            index = load_index()
+            matches = search(movies=movies, index=index, query=args.query)
+            for id, name in matches:
+                print(id, name)
+        case "build":
+            print("Building index...")
+            index = InvertedIndex()
+            index.build(movies)
+            index.save()
+        case "tf":
+            index = load_index()
+            result = index.get_tf(doc_id=args.doc_id, term=args.term)
+            print(result)
+        case "idf":
+            index = load_index()
+            idf = index.get_idf(term=args.term)
+            print(f"Inverse document frequency of '{args.term}': {idf:.2f}")
         case _:
             parser.print_help()
 
