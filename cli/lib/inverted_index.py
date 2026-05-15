@@ -1,9 +1,10 @@
-from collections import Counter, defaultdict
 import math
 import pickle
+from collections import Counter, defaultdict
 from pathlib import Path
-from cli.lib.tokenizer import tokenize
 
+from cli.lib.tokenizer import tokenize
+from cli.lib.types import Document
 
 BM25_K1 = 1.5
 BM25_B = 0.75
@@ -103,7 +104,7 @@ class InvertedIndex:
         document_ids = self.index[term.lower()]
         return sorted(list(document_ids))
 
-    def build(self, movies: list[dict]) -> None:
+    def build(self, movies: list[Document]) -> None:
         for movie in movies:
             self.__add_document(movie["id"], f"{movie['title']} {movie['description']}")
 
@@ -150,7 +151,7 @@ def get_single_token(term: str) -> str:
 
 
 def search(
-    movies: list, index: InvertedIndex, query: str, limit: int = 5
+    movies: list[Document], index: InvertedIndex, query: str, limit: int = 5
 ) -> list[tuple[int, str]]:
     query_tokens = tokenize(query)
 

@@ -3,11 +3,11 @@
 import argparse
 import re
 
-from cli.lib.utils import load_movies
-from lib.semantic_search import (
+from cli.lib.semantic_search import (
     SemanticSearch,
     embed_query_text,
 )
+from cli.lib.utils import load_movies
 
 
 def verify_model():

@@ -2,7 +2,6 @@ import string
 
 from nltk.stem import PorterStemmer
 
-
 with open("data/stopwords.json", "r") as f:
     STOPWORDS = set(f.read().split("\n"))
 

@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 import argparse
 
-from cli.lib.inverted_index import search
+from cli.lib.inverted_index import BM25_B, BM25_K1, InvertedIndex, load_index, search
 from cli.lib.utils import load_movies
-from cli.lib.inverted_index import InvertedIndex, load_index, BM25_K1, BM25_B
 
 
 def search_command(query: str):

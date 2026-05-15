@@ -1,15 +1,19 @@
-from pathlib import Path
 import heapq
+from pathlib import Path
+from typing import Optional
 
-from sentence_transformers import SentenceTransformer
 import numpy as np
+from sentence_transformers import SentenceTransformer
+from torch import Tensor
+
+from cli.lib.types import Document
 
 
 class SemanticSearch:
-    def __init__(self) -> None:
-        self.model = SentenceTransformer("all-MiniLM-L6-v2")
-        self.embeddings = None
-        self.documents = None
+    def __init__(self, model_name: str = "all-MiniLM-L6-v2") -> None:
+        self.model = SentenceTransformer(model_name)
+        self.embeddings: Optional[Tensor] = None
+        self.documents: Optional[list[Document]] = None
         self.document_map = dict()
 
         self.cache_dir = Path("./cache")
@@ -41,7 +45,7 @@ class SemanticSearch:
             )
         return result
 
-    def load_or_create_embeddings(self, documents: list[dict]):
+    def load_or_create_embeddings(self, documents: list[Document]):
         self.documents = documents
         for document in documents:
             doc_id = document["id"]
@@ -62,7 +66,7 @@ class SemanticSearch:
 
         return self.model.encode([text])[0]
 
-    def build_embeddings(self, documents: list[dict]):
+    def build_embeddings(self, documents: list[Document]):
         self.documents = documents
 
         names_and_descriptions = []
@@ -78,6 +82,22 @@ class SemanticSearch:
         )
         np.save(self.path_movie_embeddings, self.embeddings)
         return self.embeddings
+
+
+class ChunkedSemanticSearch(SemanticSearch):
+    def __init__(self, model_name: str = "all-MiniLM-L6-v2") -> None:
+        super().__init__(model_name)
+        self.chunk_embeddings: Optional[Tensor] = None
+        self.chunk_metadata = None
+
+    def build_chunk_embeddings(self, documents: list[Document]) -> None:
+        self.build_embeddings(documents=documents)
+        chunk_embeddings: list[str] = []
+        chunk_metadata: list[dict] = []
+        for document in documents:
+            pass
+        # self.documents = documents
+        # self.document_map = None
 
 
 def embed_query_text(query: str):
