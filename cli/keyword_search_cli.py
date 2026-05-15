@@ -1,46 +1,69 @@
+#!/usr/bin/env python3
 import argparse
 
-from utils import load_movies
-from inverted_index import InvertedIndex, load_index, BM25_K1, BM25_B
-from tokenizer import tokenize
+from cli.lib.inverted_index import search
+from cli.lib.utils import load_movies
+from cli.lib.inverted_index import InvertedIndex, load_index, BM25_K1, BM25_B
 
 
-def search(
-    movies: list, index: InvertedIndex, query: str, limit: int = 5
-) -> list[tuple[int, str]]:
-    query_tokens = tokenize(query)
-
-    matches = []
-    for token in query_tokens:
-        doc_ids = index.get_documents(token)
-        for doc_id in doc_ids:
-            movie_title: str = movies[doc_id - 1]["title"]
-            matches.append((doc_id, movie_title))
-            if len(matches) >= limit:
-                return matches
-    return matches
-
-
-def bm25_idf_command(term: str) -> float:
+def search_command(query: str):
+    print("Searching for:", query)
+    movies = load_movies()
     index = load_index()
-    return index.get_bm25_idf(term=term)
+    matches = search(movies=movies, index=index, query=query)
+    for id, name in matches:
+        print(id, name)
+
+
+def build_command():
+    print("Building index...")
+    movies = load_movies()
+    index = InvertedIndex()
+    index.build(movies)
+    index.save()
+
+
+def tf_command(doc_id: int, term: str):
+    index = load_index()
+    result = index.get_tf(doc_id=doc_id, term=term)
+    print(result)
+
+
+def idf_command(term: str):
+    index = load_index()
+    idf = index.get_idf(term=term)
+    print(f"Inverse document frequency of '{term}': {idf:.2f}")
+
+
+def tfidf_command(doc_id: int, term: str):
+    index = load_index()
+    tf_idf = index.get_tfidf(doc_id=doc_id, term=term)
+    print(f"TF-IDF score of '{term}' in document '{doc_id}': {tf_idf:.2f}")
+
+
+def bm25_idf_command(term: str) -> None:
+    index = load_index()
+    bm25idf = index.get_bm25_idf(term=term)
+    print(f"BM25 IDF score of '{term}': {bm25idf:.2f}")
 
 
 def bm25_tf_command(
     doc_id: int, term: str, k1: float = BM25_K1, b: float = BM25_B
-) -> float:
+) -> None:
     index = load_index()
-    return index.get_bm25_tf(doc_id=doc_id, term=term, k1=k1, b=b)
+    bm25tf = index.get_bm25_tf(doc_id=doc_id, term=term, k1=k1, b=b)
+    print(f"BM25 TF score of '{term}' in document '{doc_id}': {bm25tf:.2f}")
 
 
-def bm25_search_command(movies: list[dict], query: str, limit: int) -> None:
+def bm25_search_command(query: str, limit: int) -> None:
+    movies = load_movies()
     index = load_index()
     bm25_scores = index.bm25_search(query=query, limit=limit)
     for i, (doc_id, score) in enumerate(bm25_scores.items()):
         print(f"{i + 1}. ({doc_id}) {movies[doc_id - 1]['title']} - Score: {score:.2f}")
 
 
-def main() -> None:
+def initialize_parser():
     parser = argparse.ArgumentParser(description="Keyword Search CLI")
     subparsers = parser.add_subparsers(dest="command", help="Available commands")
 
@@ -86,49 +109,30 @@ def main() -> None:
     bm25search_parser.add_argument(
         "limit", type=int, help="Search limit", nargs="?", default=5
     )
+    return parser
 
+
+def main() -> None:
+    parser = initialize_parser()
     args = parser.parse_args()
-
-    movies = load_movies()
 
     match args.command:
         case "search":
-            print("Searching for:", args.query)
-            index = load_index()
-            matches = search(movies=movies, index=index, query=args.query)
-            for id, name in matches:
-                print(id, name)
+            search_command(query=args.query)
         case "build":
-            print("Building index...")
-            index = InvertedIndex()
-            index.build(movies)
-            index.save()
+            build_command()
         case "tf":
-            index = load_index()
-            result = index.get_tf(doc_id=args.doc_id, term=args.term)
-            print(result)
+            tf_command(doc_id=args.doc_id, term=args.term)
         case "idf":
-            index = load_index()
-            idf = index.get_idf(term=args.term)
-            print(f"Inverse document frequency of '{args.term}': {idf:.2f}")
+            idf_command(term=args.term)
         case "tfidf":
-            index = load_index()
-            tf_idf = index.get_tfidf(doc_id=args.doc_id, term=args.term)
-            print(
-                f"TF-IDF score of '{args.term}' in document '{args.doc_id}': {tf_idf:.2f}"
-            )
+            tfidf_command(doc_id=args.doc_id, term=args.term)
         case "bm25idf":
-            bm25idf = bm25_idf_command(args.term)
-            print(f"BM25 IDF score of '{args.term}': {bm25idf:.2f}")
+            bm25_idf_command(args.term)
         case "bm25tf":
-            bm25tf = bm25_tf_command(
-                doc_id=args.doc_id, term=args.term, k1=args.k1, b=args.b
-            )
-            print(
-                f"BM25 TF score of '{args.term}' in document '{args.doc_id}': {bm25tf:.2f}"
-            )
+            bm25_tf_command(doc_id=args.doc_id, term=args.term, k1=args.k1, b=args.b)
         case "bm25search":
-            bm25_search_command(query=args.query, limit=args.limit, movies=movies)
+            bm25_search_command(query=args.query, limit=args.limit)
         case _:
             parser.print_help()
 

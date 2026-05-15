@@ -2,17 +2,7 @@ from collections import Counter, defaultdict
 import math
 import pickle
 from pathlib import Path
-from tokenizer import tokenize
-
-
-def load_index() -> "InvertedIndex":
-    index = InvertedIndex()
-    try:
-        index.load()
-    except FileNotFoundError as e:
-        print("Index files not found.")
-        raise e
-    return index
+from cli.lib.tokenizer import tokenize
 
 
 BM25_K1 = 1.5
@@ -142,8 +132,34 @@ class InvertedIndex:
             raise e
 
 
+def load_index() -> "InvertedIndex":
+    index = InvertedIndex()
+    try:
+        index.load()
+    except FileNotFoundError as e:
+        print("Index files not found.")
+        raise e
+    return index
+
+
 def get_single_token(term: str) -> str:
     tokens = tokenize(term)
     if len(tokens) != 1:
         raise ValueError(f"Expected exactly one token, given: {term}")
     return tokens[0]
+
+
+def search(
+    movies: list, index: InvertedIndex, query: str, limit: int = 5
+) -> list[tuple[int, str]]:
+    query_tokens = tokenize(query)
+
+    matches = []
+    for token in query_tokens:
+        doc_ids = index.get_documents(token)
+        for doc_id in doc_ids:
+            movie_title: str = movies[doc_id - 1]["title"]
+            matches.append((doc_id, movie_title))
+            if len(matches) >= limit:
+                return matches
+    return matches

@@ -3,23 +3,6 @@ import heapq
 
 from sentence_transformers import SentenceTransformer
 import numpy as np
-from utils import load_movies
-
-
-def verify_model():
-    search = SemanticSearch()
-    print(f"Model loaded: {search.model}")
-    print(f"Max sequence length: {search.model.max_seq_length}")
-
-
-def verify_embeddings():
-    movies = load_movies()
-    search = SemanticSearch()
-    embeddings = search.load_or_create_embeddings(documents=movies)
-    print(f"Number of docs:   {len(movies)}")
-    print(
-        f"Embeddings shape: {embeddings.shape[0]} vectors in {embeddings.shape[1]} dimensions"
-    )
 
 
 class SemanticSearch:
