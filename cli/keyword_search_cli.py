@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 import argparse
 
-from cli.lib.inverted_index import BM25_B, BM25_K1, InvertedIndex, load_index, search
+from cli.lib.keyword_search import BM25_B, BM25_K1, InvertedIndex, load_index, search
 from cli.lib.utils import load_movies
 
 
