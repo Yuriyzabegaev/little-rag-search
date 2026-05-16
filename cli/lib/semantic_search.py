@@ -1,6 +1,7 @@
 import heapq
 import json
 import re
+from collections import defaultdict
 from pathlib import Path
 from typing import Optional, TypedDict
 
@@ -9,6 +10,8 @@ from sentence_transformers import SentenceTransformer
 from torch import Tensor
 
 from cli.lib.types import Document
+
+SCORE_RECISION = 4
 
 
 class SemanticSearch:
@@ -158,8 +161,35 @@ class ChunkedSemanticSearch(SemanticSearch):
                 print("bad embeddings length, need to rebuild")
         return self.build_chunk_embeddings(documents)
 
+    def search_chunks(self, query: str, limit: int = 10):
+        assert self.chunk_embeddings is not None
+        assert self.chunk_metadata is not None
+        assert self.documents is not None
 
-def cosine_similarity(vec1, vec2):
+        embedded_query = self.generate_embedding(query)
+        movie_scores: dict[int, float] = defaultdict(lambda: -2.0)
+
+        for chunk, chunk_metadata in zip(self.chunk_embeddings, self.chunk_metadata):
+            movie_idx = chunk_metadata["movie_idx"]
+            current_score = movie_scores[movie_idx]
+            new_score = cosine_similarity(embedded_query, chunk)
+            if new_score > current_score:
+                movie_scores[movie_idx] = new_score
+
+        sorted_scores = sorted(movie_scores.items(), key=lambda x: x[1], reverse=True)
+        sorted_scores = sorted_scores[:limit]
+        return [
+            {
+                "id": movie_idx + 1,
+                "title": self.documents[movie_idx]["title"],
+                "document": self.documents[movie_idx]["description"][:100],
+                "score": round(score, SCORE_RECISION),
+            }
+            for movie_idx, score in sorted_scores
+        ]
+
+
+def cosine_similarity(vec1, vec2) -> float:
     dot_product = np.dot(vec1, vec2)
     norm1 = np.linalg.norm(vec1)
     norm2 = np.linalg.norm(vec2)
@@ -173,11 +203,14 @@ def cosine_similarity(vec1, vec2):
 def chunk_fixed_size(query: str, chunk_size: int, overlap: int):
     words = query.split()
     chunks = []
-    num_chunks = (len(words) // chunk_size) + int((len(words) % chunk_size) != 0)
-    for i in range(num_chunks):
-        ch_start = max(0, i * chunk_size - overlap)
-        ch_end = (i + 1) * chunk_size
-        chunks.append(" ".join(words[ch_start:ch_end]))
+    i = 0
+    num_words = len(words)
+    while i < num_words:
+        new_words = words[i : i + chunk_size]
+        if chunks and len(new_words) <= overlap:
+            break
+        chunks.append(" ".join(new_words))
+        i += chunk_size - overlap
     return chunks
 
 
@@ -186,12 +219,26 @@ def semantic_chunk(
     max_chunk_size: int,
     overlap: int,
 ) -> list[str]:
+    query = query.strip()
+    if len(query) == 0:
+        return []
+
     sentences = re.split(r"(?<=[.!?])\s+", query)
+
+    if len(sentences) == 1 and not sentences[0].endswith((".", "!", "?")):
+        return [query]
+
     chunks = []
     i = 0
     n_sentences = len(sentences)
     while i < n_sentences:
-        chunk_sentences = sentences[i : i + max_chunk_size]
+        chunk_sentences = []
+        for sentence in sentences[i : i + max_chunk_size]:
+            sentence = sentence.strip()
+            if len(sentence) == 0:
+                continue
+            chunk_sentences.append(sentence)
+
         if chunks and len(chunk_sentences) <= overlap:
             break
         chunks.append(" ".join(chunk_sentences))

@@ -66,6 +66,16 @@ def embed_chunks_command():
     print(f"Generated {len(semantic_search.chunk_embeddings)} chunked embeddings")
 
 
+def search_chunked_command(query: str, limit: int):
+    movies = load_movies()
+    semantic_search = ChunkedSemanticSearch()
+    semantic_search.load_or_create_chunk_embeddings(documents=movies)
+    results = semantic_search.search_chunks(query=query, limit=limit)
+    for i, result in enumerate(results):
+        print(f"\n{i + 1}. {result['title']} (score: {result['score']:.4f})")
+        print(f"   {result['document']}...")
+
+
 def initialize_parser():
     parser = argparse.ArgumentParser(description="Semantic Search CLI")
     subparsers = parser.add_subparsers(dest="command", help="Available commands")
@@ -104,6 +114,14 @@ def initialize_parser():
 
     subparsers.add_parser("embed_chunks", help="Embed chunks")
 
+    search_chunked_parser = subparsers.add_parser(
+        "search_chunked", help="Do chunked search"
+    )
+    search_chunked_parser.add_argument("query", type=str)
+    search_chunked_parser.add_argument(
+        "--limit", type=int, help="Search limit", nargs="?", default=5
+    )
+
     return parser
 
 
@@ -131,6 +149,8 @@ def main():
             )
         case "embed_chunks":
             embed_chunks_command()
+        case "search_chunked":
+            search_chunked_command(args.query, limit=args.limit)
         case _:
             parser.print_help()
 
