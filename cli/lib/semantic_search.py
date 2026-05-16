@@ -1,6 +1,8 @@
 import heapq
+import json
+import re
 from pathlib import Path
-from typing import Optional
+from typing import Optional, TypedDict
 
 import numpy as np
 from sentence_transformers import SentenceTransformer
@@ -84,28 +86,77 @@ class SemanticSearch:
         return self.embeddings
 
 
+class ChunkMetadata(TypedDict):
+    movie_idx: int
+    """The index of the document in self.documents"""
+    chunk_idx: int
+    """The index of the chunk within the document"""
+    total_chunks: int
+    """The total number of chunks in the document"""
+
+
 class ChunkedSemanticSearch(SemanticSearch):
     def __init__(self, model_name: str = "all-MiniLM-L6-v2") -> None:
         super().__init__(model_name)
         self.chunk_embeddings: Optional[Tensor] = None
-        self.chunk_metadata = None
+        self.chunk_metadata: Optional[list[ChunkMetadata]] = None
+        self.path_chunked_embeddings = self.cache_dir / "chunk_embeddings.npy"
+        self.path_chunk_metadata = self.cache_dir / "chunk_metadata.json"
 
-    def build_chunk_embeddings(self, documents: list[Document]) -> None:
-        self.build_embeddings(documents=documents)
-        chunk_embeddings: list[str] = []
-        chunk_metadata: list[dict] = []
+    def build_chunk_embeddings(self, documents: list[Document]) -> Tensor:
+        print("Building chunk embeddings...")
+        self.documents = documents
+        all_chunks: list[str] = []
+        chunk_metadata: list[ChunkMetadata] = []
+        for i, document in enumerate(documents):
+            doc_id = document["id"]
+            self.document_map[doc_id] = document
+
+            if len(document["description"]) == 0:
+                continue
+
+            chunks = semantic_chunk(
+                query=document["description"], max_chunk_size=4, overlap=1
+            )
+            all_chunks.extend(chunks)
+            for j in range(len(chunks)):
+                chunk_metadata.append(
+                    {
+                        "movie_idx": i,
+                        "chunk_idx": j,
+                        "total_chunks": len(chunks),
+                    }
+                )
+        print(f"Embedding {len(all_chunks)} chunks...")
+        self.chunk_embeddings = self.model.encode(all_chunks, show_progress_bar=True)
+        self.chunk_metadata = chunk_metadata
+        np.save(self.path_chunked_embeddings, self.chunk_embeddings)
+        with open(self.path_chunk_metadata, "w") as f:
+            json.dump(
+                {"chunks": chunk_metadata, "total_chunks": len(all_chunks)}, f, indent=2
+            )
+        return self.chunk_embeddings
+
+    def load_or_create_chunk_embeddings(self, documents: list[dict]) -> np.ndarray:
+        self.documents = documents
         for document in documents:
-            pass
-        # self.documents = documents
-        # self.document_map = None
+            doc_id = document["id"]
+            self.document_map[doc_id] = document
+        if self.path_chunked_embeddings.exists() and self.path_chunk_metadata.exists():
+            embeddings = np.load(self.path_chunked_embeddings)
 
+            with open(self.path_chunk_metadata, "r") as f:
+                metadata_json = json.load(f)
+            chunk_metadata = metadata_json["chunks"]
+            total_chunks = metadata_json["total_chunks"]
 
-def embed_query_text(query: str):
-    search = SemanticSearch()
-    embedding = search.generate_embedding(query)
-    print(f"Query: {query}")
-    print(f"First 3 dimensions: {embedding[:3]}")
-    print(f"Shape: {embedding.shape}")
+            if len(embeddings) == len(chunk_metadata) == total_chunks:
+                self.chunk_embeddings = embeddings
+                self.chunk_metadata = chunk_metadata
+                return embeddings
+            else:
+                print("bad embeddings length, need to rebuild")
+        return self.build_chunk_embeddings(documents)
 
 
 def cosine_similarity(vec1, vec2):
@@ -117,3 +168,33 @@ def cosine_similarity(vec1, vec2):
         return 0.0
 
     return dot_product / (norm1 * norm2)
+
+
+def chunk_fixed_size(query: str, chunk_size: int, overlap: int):
+    words = query.split()
+    chunks = []
+    num_chunks = (len(words) // chunk_size) + int((len(words) % chunk_size) != 0)
+    for i in range(num_chunks):
+        ch_start = max(0, i * chunk_size - overlap)
+        ch_end = (i + 1) * chunk_size
+        chunks.append(" ".join(words[ch_start:ch_end]))
+    return chunks
+
+
+def semantic_chunk(
+    query: str,
+    max_chunk_size: int,
+    overlap: int,
+) -> list[str]:
+    sentences = re.split(r"(?<=[.!?])\s+", query)
+    chunks = []
+    i = 0
+    n_sentences = len(sentences)
+    while i < n_sentences:
+        chunk_sentences = sentences[i : i + max_chunk_size]
+        if chunks and len(chunk_sentences) <= overlap:
+            break
+        chunks.append(" ".join(chunk_sentences))
+        i += max_chunk_size - overlap
+
+    return chunks

@@ -9,3 +9,6 @@ dependencies = [
     "numpy==2.3.3",
     "sentence-transformers>=5.4.1",
 ]
+
+[tool.setuptools.packages.find]
+include = ["cli*"]

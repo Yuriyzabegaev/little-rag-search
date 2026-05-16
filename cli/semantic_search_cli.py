@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 
 import argparse
-import re
 
 from cli.lib.semantic_search import (
+    ChunkedSemanticSearch,
     SemanticSearch,
-    embed_query_text,
+    chunk_fixed_size,
+    semantic_chunk,
 )
 from cli.lib.utils import load_movies
 
@@ -26,45 +27,29 @@ def verify_embeddings():
     )
 
 
-def chunk_fixed_size(query: str, chunk_size: int, overlap: int):
-    words = query.split()
-    chunks = []
-    num_chunks = (len(words) // chunk_size) + int((len(words) % chunk_size) != 0)
-    for i in range(num_chunks):
-        ch_start = max(0, i * chunk_size - overlap)
-        ch_end = (i + 1) * chunk_size
-        chunks.append(" ".join(words[ch_start:ch_end]))
+def embed_query_text_command(query: str):
+    search = SemanticSearch()
+    embedding = search.generate_embedding(query)
+    print(f"Query: {query}")
+    print(f"First 3 dimensions: {embedding[:3]}")
+    print(f"Shape: {embedding.shape}")
 
+
+def chunk_fixed_size_command(query: str, chunk_size: int, overlap: int):
+    chunks = chunk_fixed_size(query=query, chunk_size=chunk_size, overlap=overlap)
     print(f"Chunking {len(query)} characters")
     for i, chunk in enumerate(chunks):
         print(f"{i + 1}. {chunk}")
 
 
-def semantic_chunk(query: str, max_chunk_size: int, overlap: int):
-    sentencies = re.split(r"(?<=[.!?])\s+", query)
-    chunks = []
-    num_chunks = (len(sentencies) // max_chunk_size) + int(
-        (len(sentencies) % max_chunk_size) != 0
-    )
-    for i in range(num_chunks):
-        ch_start = max(0, i * max_chunk_size - overlap)
-        ch_end = (i + 1) * max_chunk_size
-        chunks.append(" ".join(sentencies[ch_start:ch_end]))
-
+def semantic_chunk_command(query: str, max_chunk_size: int, overlap: int):
+    chunks = semantic_chunk(query=query, max_chunk_size=max_chunk_size, overlap=overlap)
     print(f"Semantically chunking {len(query)} characters")
     for i, chunk in enumerate(chunks):
         print(f"{i + 1}. {chunk}")
 
 
-def embed_text(text: str):
-    search = SemanticSearch()
-    embedding = search.generate_embedding(text)
-    print(f"Text: {text}")
-    print(f"First 3 dimensions: {embedding[:3]}")
-    print(f"Dimensions: {embedding.shape[0]}")
-
-
-def search(query: str, limit: int):
+def search_command(query: str, limit: int):
     search = SemanticSearch()
     movies = load_movies()
     search.load_or_create_embeddings(documents=movies)
@@ -74,15 +59,19 @@ def search(query: str, limit: int):
         print(f"  {result['description']}")
 
 
+def embed_chunks_command():
+    movies = load_movies()
+    semantic_search = ChunkedSemanticSearch()
+    semantic_search.load_or_create_chunk_embeddings(documents=movies)
+    print(f"Generated {len(semantic_search.chunk_embeddings)} chunked embeddings")
+
+
 def initialize_parser():
     parser = argparse.ArgumentParser(description="Semantic Search CLI")
     subparsers = parser.add_subparsers(dest="command", help="Available commands")
 
     subparsers.add_parser("verify", help="Verify the embeddings model")
     subparsers.add_parser("verify_embeddings", help="Verify embeddings")
-
-    embed_text_parser = subparsers.add_parser("embed_text", help="Embed text")
-    embed_text_parser.add_argument("text", type=str)
 
     embed_query_parser = subparsers.add_parser("embed_query", help="Embed query")
     embed_query_parser.add_argument("query", type=str)
@@ -112,6 +101,9 @@ def initialize_parser():
     semantic_chunk_parser.add_argument(
         "--overlap", type=int, help="Adds overlap", nargs="?", default=0
     )
+
+    subparsers.add_parser("embed_chunks", help="Embed chunks")
+
     return parser
 
 
@@ -125,20 +117,20 @@ def main():
             verify_model()
         case "verify_embeddings":
             verify_embeddings()
-        case "embed_text":
-            embed_text(args.text)
         case "embed_query":
-            embed_query_text(args.query)
+            embed_query_text_command(args.query)
         case "search":
-            search(args.query, limit=args.limit)
+            search_command(args.query, limit=args.limit)
         case "chunk":
-            chunk_fixed_size(
+            chunk_fixed_size_command(
                 args.query, chunk_size=args.chunk_size, overlap=args.overlap
             )
         case "semantic_chunk":
-            semantic_chunk(
+            semantic_chunk_command(
                 args.query, max_chunk_size=args.max_chunk_size, overlap=args.overlap
             )
+        case "embed_chunks":
+            embed_chunks_command()
         case _:
             parser.print_help()
 
