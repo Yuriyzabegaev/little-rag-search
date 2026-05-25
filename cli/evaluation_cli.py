@@ -36,10 +36,14 @@ def main() -> None:
             if title in found_titles:
                 num_found_relevant += 1
 
+        precision = num_found_relevant / len(found_titles)
+        recall = num_found_relevant / len(relevant_titles)
+        f1_score = 2 * precision * recall / (precision + recall)
+
         print(f"\n- Query: {query}")
-        print(
-            f"  - Precision@{limit}: {(num_found_relevant / len(found_titles)):.4f}"
-        )
+        print(f"  - Precision@{limit}: {precision:.4f}")
+        print(f"  - Recall@{limit}: {recall:.4f}")
+        print(f"  - F1 Score: {f1_score:.4f}")
         print(f"  - Retrieved: {found_titles}")
         print(f"  - Relevant: {relevant_titles}")
 
