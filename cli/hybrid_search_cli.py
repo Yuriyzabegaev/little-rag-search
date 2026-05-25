@@ -1,7 +1,18 @@
 import argparse
+from time import sleep
+from typing import Literal, Optional
 
-from cli.lib.hybrid_search import normalize_scores, HybridSearch
+
+from cli.lib.hybrid_search import HybridSearch, normalize_scores
+from cli.lib.types import Document
 from cli.lib.utils import load_movies
+from cli.llm import (
+    enhance_extend_prompt,
+    enhance_rewrite_prompt,
+    enhance_spell_prompt,
+    do_prompt,
+    rerank_individual_prompt,
+)
 
 
 def normalize_command(values: list[float]) -> list[float]:
@@ -25,14 +36,71 @@ def weighted_search_command(query: str, alpha: float, limit: int):
         print(f"  {description[:100]}")
 
 
-def rrf_search_command(query: str, k: float, limit: int):
+def enhance_query(query: str, method: Literal["spell", "rewrite", "expand"]):
+    if method == "spell":
+        prompt = enhance_spell_prompt(query=query)
+
+    elif method == "rewrite":
+        prompt = enhance_rewrite_prompt(query=query)
+
+    elif method == "expand":
+        prompt = enhance_extend_prompt(query=query)
+    else:
+        raise NotImplementedError(method)
+
+    resp = do_prompt(prompt=prompt)
+    print(f"Enhanced query ({method}): '{query}' -> '{resp}'\n")
+
+    return resp
+
+
+def rerank_individual(query: str, doc: Document) -> float:
+    prompt = rerank_individual_prompt(query=query, doc=doc)
+
+    resp = do_prompt(prompt=prompt)
+    try:
+        new_score = float(resp)
+        assert 0 <= new_score <= 10.0
+    except Exception as e:
+        raise RuntimeError("Could not rerank") from e
+    print(f"Reranked individually {doc['title']}: {new_score}")
+    return new_score
+
+
+def rrf_search_command(
+    query: str,
+    k: float,
+    limit: int,
+    enhance: Optional[Literal["spell", "rewrite", "expand"]],
+    rerank: Optional[Literal["individual"]],
+):
+    if enhance is not None:
+        query = enhance_query(query=query, method=enhance)
     movies = load_movies()
     hybrid_search = HybridSearch(documents=movies)
+
+    original_limit = limit
+    if rerank == "individual":
+        limit *= 5
+
     results = hybrid_search.rrf_search(query=query, k=k, limit=limit)
-    for i, result in enumerate(results.values()):
+
+    if rerank == "individual":
+        for i, result in enumerate(results.values()):
+            if i > 0:
+                sleep(10)
+            reranked_score = rerank_individual(query=query, doc=result["document"])
+            result["reranked_score"] = reranked_score
+        results = dict(
+            sorted(results.items(), reverse=True, key=lambda x: x[1]["reranked_score"])
+        )
+
+    for i, result in enumerate(list(results.values())[:original_limit]):
         title = result["document"]["title"]
         description = result["document"]["description"]
         print(f"{i + 1}. {title}")
+        if rerank is not None:
+            print(f"  Re-rank Score: {result['reranked_score']:.3f}/10")
         print(f"  RRF Score: {result['rrf_score']:.3f}")
         print(
             f"  BM25 Rank: {result['keyword_rank']}, Semantic Rank: {result['semantic_rank']}"
@@ -58,6 +126,18 @@ def initialzie_parser():
     rrf_search_parser.add_argument("query", type=str)
     rrf_search_parser.add_argument("--k", type=int, default=60)
     rrf_search_parser.add_argument("--limit", type=int, default=5)
+    rrf_search_parser.add_argument(
+        "--enhance",
+        type=str,
+        choices=["spell", "rewrite", "expand"],
+        help="Query enhancement method",
+    )
+    rrf_search_parser.add_argument(
+        "--rerank-method",
+        type=str,
+        choices=["individual"],
+        help="Query reranking method",
+    )
 
     return parser
 
@@ -74,7 +154,13 @@ def main() -> None:
                 query=args.query, alpha=args.alpha, limit=args.limit
             )
         case "rrf-search":
-            rrf_search_command(query=args.query, k=args.k, limit=args.limit)
+            rrf_search_command(
+                query=args.query,
+                k=args.k,
+                limit=args.limit,
+                enhance=args.enhance,
+                rerank=args.rerank_method,
+            )
         case _:
             parser.print_help()
 
