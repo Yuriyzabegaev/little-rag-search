@@ -1,4 +1,5 @@
 import argparse
+import json
 import logging
 from typing import Literal, Optional
 
@@ -11,6 +12,7 @@ from cli.llm import (
     enhance_rewrite_prompt,
     enhance_spell_prompt,
     do_prompt,
+    evaluate_search_results_prompt,
 )
 
 logger = logging.getLogger(__name__)
@@ -55,12 +57,26 @@ def enhance_query(query: str, method: Literal["spell", "rewrite", "expand"]):
     return resp
 
 
+def evaluate_search_results(query: str, results: dict):
+    documents = [r["document"] for r in results.values()]
+    prompt = evaluate_search_results_prompt(
+        query=query,
+        formatted_results=[f"{d['title']}" for d in documents],
+    )
+    result = do_prompt(prompt=prompt)
+    scores = json.loads(result)
+
+    for i, (doc, score) in enumerate(zip(documents, scores)):
+        print(f"{i + 1}. {doc['title']}: {score}/3")
+
+
 def rrf_search_command(
     query: str,
     k: float,
     limit: int,
     enhance: Optional[Literal["spell", "rewrite", "expand"]],
     rerank: Optional[Literal["individual", "batch", "cross_encoder"]],
+    evaluate: bool,
 ):
     logger.debug("rrf search, query: %s", query)
     if enhance is not None:
@@ -108,6 +124,9 @@ def rrf_search_command(
         )
         print(f"  {description[:100]}")
 
+    if evaluate:
+        evaluate_search_results(query=query, results=results)
+
 
 def initialzie_parser():
     parser = argparse.ArgumentParser(description="Hybrid Search CLI")
@@ -139,6 +158,11 @@ def initialzie_parser():
         choices=["individual", "batch", "cross_encoder"],
         help="Query reranking method",
     )
+    rrf_search_parser.add_argument(
+        "--evaluate",
+        action="store_true",
+        default=False,
+    )
 
     return parser
 
@@ -164,6 +188,7 @@ def main() -> None:
                 limit=args.limit,
                 enhance=args.enhance,
                 rerank=args.rerank_method,
+                evaluate=args.evaluate,
             )
         case _:
             parser.print_help()

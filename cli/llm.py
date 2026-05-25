@@ -38,7 +38,7 @@ def do_prompt(prompt: str, retries: int = 10000):
                 raise e
             logger.exception(f"Retrying gemini api: {i + 1}/{retries}")
             sleep(5)
-
+    assert resp.text is not None
     return resp.text
 
 
@@ -122,3 +122,24 @@ For example:
 [75, 12, 34, 2, 1]
 
 Ranking:"""
+
+
+def evaluate_search_results_prompt(query: str, formatted_results: list[str]):
+    return f"""Rate how relevant each result is to this query on a 0-3 scale:
+
+Query: "{query}"
+
+Results:
+{"\n".join(formatted_results)}
+
+Scale:
+- 3: Highly relevant
+- 2: Relevant
+- 1: Marginally relevant
+- 0: Not relevant
+
+Do NOT give any numbers other than 0, 1, 2, or 3.
+
+Return ONLY the scores in the same order you were given the documents. Return a valid JSON list, nothing else. For example:
+
+[2, 0, 3, 2, 0, 1]"""
