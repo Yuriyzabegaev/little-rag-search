@@ -1,4 +1,5 @@
 import argparse
+import json
 from time import sleep
 from typing import Literal, Optional
 
@@ -11,6 +12,7 @@ from cli.llm import (
     enhance_rewrite_prompt,
     enhance_spell_prompt,
     do_prompt,
+    rerank_batch_prompt,
     rerank_individual_prompt,
 )
 
@@ -54,17 +56,42 @@ def enhance_query(query: str, method: Literal["spell", "rewrite", "expand"]):
     return resp
 
 
-def rerank_individual(query: str, doc: Document) -> float:
-    prompt = rerank_individual_prompt(query=query, doc=doc)
+def rerank_individual(query: str, results: dict) -> dict:
+    for i, result in enumerate(results.values()):
+        if i > 0:
+            sleep(10)
+        doc = result["document"]
+        prompt = rerank_individual_prompt(query=query, doc=doc)
 
+        resp = do_prompt(prompt=prompt)
+        try:
+            new_score = float(resp)
+            assert 0 <= new_score <= 10.0
+        except Exception as e:
+            raise RuntimeError("Could not parse llm output") from e
+        print(f"Reranked individually {doc['title']}: {new_score}")
+        result["reranked_score"] = new_score
+    return dict(
+        sorted(results.items(), reverse=True, key=lambda x: x[1]["reranked_score"])
+    )
+
+
+def rerank_batch(query: str, results: dict) -> dict:
+    prompt = rerank_batch_prompt(
+        query=query, docs=[r["document"] for r in results.values()]
+    )
     resp = do_prompt(prompt=prompt)
     try:
-        new_score = float(resp)
-        assert 0 <= new_score <= 10.0
+        ids = json.loads(resp)
     except Exception as e:
-        raise RuntimeError("Could not rerank") from e
-    print(f"Reranked individually {doc['title']}: {new_score}")
-    return new_score
+        raise RuntimeError("Could not parse llm output") from e
+    for rank, id_ in enumerate(ids):
+        if id_ not in results:
+            raise RuntimeError(f"Llm hallucinated nonexising doc id: {id_}.")
+        results[id_]["reranked_rank"] = rank
+    return dict(
+        sorted(results.items(), key=lambda x: x[1].get("reranked_rank", len(ids)))
+    )
 
 
 def rrf_search_command(
@@ -72,35 +99,32 @@ def rrf_search_command(
     k: float,
     limit: int,
     enhance: Optional[Literal["spell", "rewrite", "expand"]],
-    rerank: Optional[Literal["individual"]],
+    rerank: Optional[Literal["individual", "batch"]],
 ):
     if enhance is not None:
         query = enhance_query(query=query, method=enhance)
     movies = load_movies()
     hybrid_search = HybridSearch(documents=movies)
 
-    original_limit = limit
+    results = hybrid_search.rrf_search(
+        query=query,
+        k=k,
+        limit=limit if rerank is None else limit * 5,
+    )
+
     if rerank == "individual":
-        limit *= 5
+        results = rerank_individual(query=query, results=results)
+    elif rerank == "batch":
+        results = rerank_batch(query=query, results=results)
 
-    results = hybrid_search.rrf_search(query=query, k=k, limit=limit)
-
-    if rerank == "individual":
-        for i, result in enumerate(results.values()):
-            if i > 0:
-                sleep(10)
-            reranked_score = rerank_individual(query=query, doc=result["document"])
-            result["reranked_score"] = reranked_score
-        results = dict(
-            sorted(results.items(), reverse=True, key=lambda x: x[1]["reranked_score"])
-        )
-
-    for i, result in enumerate(list(results.values())[:original_limit]):
+    for i, result in enumerate(list(results.values())[:limit]):
         title = result["document"]["title"]
         description = result["document"]["description"]
         print(f"{i + 1}. {title}")
-        if rerank is not None:
+        if rerank == "individual":
             print(f"  Re-rank Score: {result['reranked_score']:.3f}/10")
+        elif rerank == "batch":
+            print(f"  Re-rank Rank: {result['reranked_rank']}/10")
         print(f"  RRF Score: {result['rrf_score']:.3f}")
         print(
             f"  BM25 Rank: {result['keyword_rank']}, Semantic Rank: {result['semantic_rank']}"
@@ -135,7 +159,7 @@ def initialzie_parser():
     rrf_search_parser.add_argument(
         "--rerank-method",
         type=str,
-        choices=["individual"],
+        choices=["individual", "batch"],
         help="Query reranking method",
     )
 
