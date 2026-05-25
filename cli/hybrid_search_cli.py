@@ -1,4 +1,5 @@
 import argparse
+import logging
 from typing import Literal, Optional
 
 
@@ -11,6 +12,8 @@ from cli.llm import (
     enhance_spell_prompt,
     do_prompt,
 )
+
+logger = logging.getLogger(__name__)
 
 
 def normalize_command(values: list[float]) -> list[float]:
@@ -59,8 +62,11 @@ def rrf_search_command(
     enhance: Optional[Literal["spell", "rewrite", "expand"]],
     rerank: Optional[Literal["individual", "batch", "cross_encoder"]],
 ):
+    logger.debug("rrf search, query: %s", query)
     if enhance is not None:
         query = enhance_query(query=query, method=enhance)
+    logger.debug("query after enhancement: %s", query)
+
     movies = load_movies()
     hybrid_search = HybridSearch(documents=movies)
 
@@ -69,6 +75,10 @@ def rrf_search_command(
         k=k,
         limit=limit if rerank is None else limit * 5,
     )
+    logger.debug(
+        "rrf search original results: %s",
+        [r["document"]["title"] for r in results.values()],
+    )
 
     if rerank == "individual":
         results = rerank_individual(query=query, results=results)
@@ -76,6 +86,11 @@ def rrf_search_command(
         results = rerank_batch(query=query, results=results)
     elif rerank == "cross_encoder":
         results = rerank_cross_encoder(query=query, results=results)
+
+    logger.debug(
+        "rrf search re-ranked results: %s",
+        [r["document"]["title"] for r in results.values()],
+    )
 
     for i, result in enumerate(list(results.values())[:limit]):
         title = result["document"]["title"]
@@ -129,6 +144,9 @@ def initialzie_parser():
 
 
 def main() -> None:
+    logging.basicConfig(level=logging.WARNING)
+    logging.getLogger(__name__).setLevel(logging.DEBUG)
+
     parser = initialzie_parser()
     args = parser.parse_args()
 
